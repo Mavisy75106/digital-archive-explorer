@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🏛️ 數字檔案館探索器</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#06060e;--card:#0f0f1e;--border:#1e1e35;--text:#d0d0e8;--muted:#6a6a8e;--gold:#d4a017;--gold-glow:rgba(212,160,23,.25);--blue:#4a90d9;--blue-glow:rgba(74,144,217,.25);--red:#d94a4a;--green:#4ad97a}
+body{background:var(--bg);color:var(--text);font-family:'Segoe UI','Noto Sans TC',sans-serif;min-height:100vh;overflow-x:hidden}
+header{text-align:center;padding:18px 15px 8px;background:linear-gradient(180deg,rgba(212,160,23,.08),transparent)}
+header h1{font-size:clamp(1.3rem,3.5vw,2rem);color:var(--gold);font-weight:700;text-shadow:0 0 30px var(--gold-glow)}
+header p{color:var(--muted);font-size:.85rem;margin-top:3px}
+.main{display:flex;flex-direction:column;align-items:center;padding:8px;gap:10px;max-width:1100px;margin:0 auto}
+canvas#universe{width:100%;max-width:1080px;height:400px;background:var(--card);border:1px solid var(--border);border-radius:12px;touch-action:none;cursor:grab}
+canvas#universe:active{cursor:grabbing}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;width:100%;max-width:1080px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px}
+.card h3{font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;margin-bottom:8px}
+input[type=range]{width:100%;accent-color:var(--gold);margin:4px 0}
+label{display:flex;justify-content:space-between;font-size:.8rem;margin:3px 0;color:var(--text)}
+.btn-row{display:flex;gap:6px;flex-wrap:wrap}
+button{padding:8px 18px;border:none;border-radius:7px;font-size:.82rem;font-weight:600;cursor:pointer;transition:all .2s}
+button:active{transform:scale(.96)}
+.btn-go{background:linear-gradient(135deg,var(--gold),#b8860b);color:#111}
+.btn-go:hover{box-shadow:0 4px 15px var(--gold-glow)}
+.btn-reset{background:var(--border);color:var(--muted)}
+.btn-reset:hover{color:var(--text)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;width:100%;max-width:1080px}
+.stat{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px;text-align:center}
+.stat .label{font-size:.7rem;color:var(--muted);text-transform:uppercase}
+.stat .val{font-size:1.5rem;font-weight:700;margin:3px 0}
+.stat .sub{font-size:.7rem;color:var(--muted)}
+.gold .val{color:var(--gold)}
+.blue .val{color:var(--blue)}
+.green .val{color:var(--green)}
+.red .val{color:var(--red)}
+.legend{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;padding:4px}
+.legend-item{display:flex;align-items:center;gap:5px;font-size:.72rem;color:var(--muted)}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.tooltip{position:fixed;background:#1a1a2e;border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-size:.8rem;pointer-events:none;opacity:0;transition:opacity .15s;z-index:100;max-width:250px;box-shadow:0 8px 25px rgba(0,0,0,.5)}
+.tooltip.show{opacity:1}
+.tooltip h4{color:var(--gold);margin-bottom:3px}
+.tooltip p{color:var(--muted);font-size:.75rem}
+@media(max-width:600px){canvas#universe{height:260px}.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<header>
+<h1>🏛️ 數字檔案館探索器</h1>
+<p>探索 Internet Archive 全球資料保存網絡 — 互動式視覺化</p>
+</header>
+<div class="main">
+<canvas id="universe"></canvas>
+<div class="legend" id="legend"></div>
+<div class="controls">
+<div class="card">
+<h3>🌐 資料分類</h3>
+<div class="btn-row">
+<button class="btn-reset" data-cat="all" style="color:var(--gold)">全部</button>
+<button class="btn-reset" data-cat="web">網頁</button>
+<button class="btn-reset" data-cat="books">書籍</button>
+<button class="btn-reset" data-cat="media">媒體</button>
+<button class="btn-reset" data-cat="code">程式碼</button>
+</div>
+</div>
+<div class="card">
+<h3>🔍 探測深度</h3>
+<label>節點數量 <span id="nodeVal">200</span></label>
+<input type="range" id="nodeCount" min="50" max="500" value="200" step="10">
+<label>連接密度 <span id="connVal">中</span></label>
+<input type="range" id="connDensity" min="1" max="3" value="2">
+</div>
+<div class="card">
+<h3>🚀 操作</h3>
+<div class="btn-row">
+<button class="btn-go" id="exploreBtn">🔍 探索檔案館</button>
+<button class="btn-reset" id="resetBtn">↻ 重設</button>
+</div>
+<p style="font-size:.72rem;color:var(--muted);margin-top:6px">拖曳視角 · 滾輪縮放 · 點擊節點查看資訊</p>
+</div>
+</div>
+<div class="stats" id="stats"></div>
+</div>
+<div class="tooltip" id="tooltip"><h4></h4><p></p></div>
+
+<script>
+// ─── Seeded PRNG ───
+class Rng{
+  constructor(s){this.s=s}
+  next(){this.s=(this.s*1664525+1013904223)>>>0;return this.s/4294967296}
+  range(a,b){return a+this.next()*(b-a)}
+  int(a,b){return Math.floor(this.range(a,b+1))}
+  pick(arr){return arr[this.int(0,arr.length-1)]}
+}
+
+// ─── Data ───
+const CATEGORIES={
+  web:{label:'網頁檔案',color:'#4a90d9',icon:'🌐',count:.35,desc:'Wayback Machine 存檔頁面'},
+  books:{label:'數位書籍',color:'#d4a017',icon:'📚',count:.25,desc:'開放存取書籍與文獻'},
+  media:{label:'影音媒體',color:'#d94a4a',icon:'🎬',count:.25,desc:'影片、音樂、廣播紀錄'},
+  code:{label:'開源程式碼',color:'#4ad97a',icon:'💻',count:.15,desc:'軟體仓库與原始碼'}
+};
+
+const REGIONS=[
+  {name:'美國',x:.45,y:.35,r:80},{name:'歐洲',x:.48,y:.25,r:60},
+  {name:'亞洲',x:.72,y:.38,r:50},{name:'非洲',x:.52,y:.55,r:30},
+  {name:'南美',x:.30,y:.55,r:35},{name:'澳洲',x:.82,y:.60,r:25}
+];
+
+const NODE_LABELS={
+  web:['Wikipedia 頁面','政府網站','新聞報導','論壇帖子','部落格','電子商務','教育資源','社群媒體'],
+  books:['公開領域小說','學術論文','字典詞條','歷史文獻','詩集','教科書','地圖集','手稿'],
+  media:['YouTube 影片','廣播電台','音樂專輯','紀錄片','動畫短片','新聞片段','演唱會錄音','電影片段'],
+  code:['GitHub 專案','npm 套件','Python 程式','Linux 核心','開源工具','API 文件','腳本集合','配置文件']
+};
+
+// ─── State ───
+let nodes=[];let edges=[];
+let activeCategory='all';
+let cameraX=0,cameraY=0,cameraZoom=1;
+let dragging=false,dragStartX=0,dragStartY=0,camStartX=0,camStartY=0;
+let hoveredNode=null;
+let animId=null;
+let time=0;
+let rng=new Rng(42);
+let stats={total:0,archived:0,decayed:0,newest:''};
+
+const canvas=document.getElementById('universe');
+const ctx=canvas.getContext('2d');
+let W,H;
+
+function resize(){
+  const r=window.devicePixelRatio||1;
+  W=canvas.clientWidth;H=canvas.clientHeight;
+  canvas.width=W*r;canvas.height=H*r;
+  ctx.scale(r,r);
+}
+resize();window.addEventListener('resize',resize);
+
+// ─── Node generation ───
+function generateNodes(count){
+  nodes=[];edges=[];
+  rng=new Rng(Date.now()%100000);
+  
+  const cats=activeCategory==='all'?Object.keys(CATEGORIES):[activeCategory];
+  const connLevel=+document.getElementById('connDensity').value;
+  const maxEdges=count*(connLevel*0.3);
+  
+  // Place nodes with region clustering
+  for(let i=0;i<count;i++){
+    const cat=rng.pick(cats);
+    const catConfig=CATEGORIES[cat];
+    const region=rng.pick(REGIONS);
+    
+    // Random position around region
+    const angle=rng.range(0,Math.PI*2);
+    const dist=rng.range(0,region.r)*0.003;
+    
+    nodes.push({
+      id:i,
+      category:cat,
+      label:rng.pick(NODE_LABELS[cat]),
+      x:rng.range(0.15,0.85),
+      y:rng.range(0.1,0.9),
+      r:rng.range(4,cat==='web'?8:10),
+      vx:0,vy:0,
+      archived:rng.next()>.15,
+      year:rng.int(1996,2026),
+      connections:0
+    });
+  }
+  
+  // Generate edges (connections between related nodes)
+  const edgeSet=new Set();
+  let edgesGenerated=0;
+  let attempts=0;
+  while(edgesGenerated<maxEdges&&attempts<maxEdges*5){
+    attempts++;
+    const a=rng.int(0,nodes.length-1);
+    const b=rng.int(0,nodes.length-1);
+    if(a===b)continue;
+    const key=Math.min(a,b)+'-'+Math.max(a,b);
+    if(edgeSet.has(key))continue;
+    
+    const sameCat=nodes[a].category===nodes[b].category;
+    if(rng.next()<(.6 if sameCat else .1)){
+      edgeSet.add(key);
+      edges.push({a,b});
+      nodes[a].connections++;
+      nodes[b].connections++;
+      edgesGenerated++;
+    }
+  }
+  
+  updateStats();
+  updateLegend();
+}
+
+function updateStats(){
+  const total=nodes.length;
+  const archived=nodes.filter(n=>n.archived).length;
+  const decayed=total-archived;
+  const newest=nodes.length?Math.max(...nodes.map(n=>n.year)):'';
+  
+  const cats={};
+  nodes.forEach(n=>{cats[n.category]=(cats[n.category]||0)+1});
+  const topCat=Object.entries(cats).sort((a,b)=>b[1]-a[1])[0];
+  
+  document.getElementById('stats').innerHTML=`
+    <div class="stat gold"><div class="label">📊 總檔案數</div><div class="val">${total.toLocaleString()}</div><div class="sub">資料節點</div></div>
+    <div class="stat green"><div class="label">💾 已存檔</div><div class="val">${archived.toLocaleString()}</div><div class="sub">${((archived/total)*100).toFixed(1)}% 完好</div></div>
+    <div class="stat red"><div class="label">🔥 已消逝</div><div class="val">${decayed.toLocaleString()}</div><div class="sub">無法復原</div></div>
+    <div class="stat blue"><div class="label">🏆 最多類別</div><div class="val" style="font-size:1rem">${CATEGORIES[topCat[0]].icon} ${topCat[1]} 筆</div><div class="sub">${CATEGORIES[topCat[0]].label}</div></div>
+  `;
+}
+
+function updateLegend(){
+  const cats=activeCategory==='all'?Object.keys(CATEGORIES):[activeCategory];
+  const counts={};
+  nodes.forEach(n=>{counts[n.category]=(counts[n.category]||0)+1});
+  document.getElementById('legend').innerHTML=cats.map(c=>
+    `<div class="legend-item"><span class="dot" style="background:${CATEGORIES[c].color}"></span>${CATEGORIES[c].icon} ${CATEGORIES[c].label}: ${counts[c]||0}</div>`
+  ).join('');
+}
+
+// ─── Physics ───
+function simulate(){
+  const cx=W/2,cy=H/2;
+  const len=80*cameraZoom;
+  
+  for(let i=0;i<nodes.length;i++){
+    const n=nodes[i];
+    const nx=n.x*W;const ny=n.y*H;
+    
+    // Center gravity
+    n.vx+=(cx-nx)*0.0003;
+    n.vy+=(cy-ny)*0.0003;
+    
+    // Repulsion
+    for(let j=i+1;j<nodes.length;j++){
+      const m=nodes[j];
+      const dx=nx-m.x*W;const dy=ny-m.y*H;
+      const dist=Math.sqrt(dx*dx+dy*dy)+1;
+      if(dist<150){
+        const force=2/dist;
+        n.vx-=dx*force*0.01;
+        n.vy-=dy*force*0.01;
+        m.vx+=dx*force*0.01;
+        m.vy+=dy*force*0.01;
+      }
+    }
+    
+    // Edge attraction
+    edges.forEach(e=>{
+      let other=null,self=null;
+      if(e.a===i)other=nodes[e.b];
+      else if(e.b===i){other=nodes[e.a];self=true}
+      if(!other)return;
+      const dx=(other.x*W)-nx;const dy=(other.y*H)-ny;
+      const dist=Math.sqrt(dx*dx+dy*dy)+1;
+      if(dist>len){
+        n.vx+=dx*0.0001;
+        n.vy+=dy*0.0001;
+      }
+    });
+    
+    // Damping
+    n.vx*=.92;n.vy*=.92;
+    n.x+=n.vx*0.01;
+    n.y+=n.vy*0.01;
+  }
+}
+
+// ─── Drawing ───
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  
+  // Background stars
+  const seed=12345;
+  let sr=seed;
+  function srng(){sr=(sr*1664525+1013904223)>>>0;return sr/4294967296}
+  for(let i=0;i<80;i++){
+    ctx.beginPath();
+    ctx.arc(srng()*W,srng()*H,srng()*1.2,0,Math.PI*2);
+    ctx.fillStyle=`rgba(255,255,255,${srng()*.15})`;
+    ctx.fill();
+  }
+  
+  // Grid
+  ctx.strokeStyle='rgba(255,255,255,.02)';
+  for(let i=0;i<20;i++){
+    ctx.beginPath();ctx.moveTo(i*W/20,0);ctx.lineTo(i*W/20,H);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(0,i*H/20);ctx.lineTo(W,i*H/20);ctx.stroke();
+  }
+  
+  // Regions
+  REGIONS.forEach(r=>{
+    ctx.beginPath();
+    ctx.arc(r.x*W,r.y*H,r.r*cameraZoom,0,Math.PI*2);
+    ctx.fillStyle='rgba(212,160,23,.02)';
+    ctx.fill();
+    ctx.strokeStyle='rgba(212,160,23,.06)';
+    ctx.lineWidth=1;
+    ctx.stroke();
+    ctx.fillStyle='rgba(212,160,23,.2)';
+    ctx.font='9px sans-serif';
+    ctx.fillText(r.name,r.x*W-r.r*cameraZoom-30,r.y*H);
+  });
+  
+  // Edges
+  edges.forEach(e=>{
+    const a=nodes[e.a],b=nodes[e.b];
+    const ax=a.x*W,ay=a.y*H,bx=b.x*W,by=b.y*H;
+    const alpha=Math.min(.15,.1/(1+e.connections));
+    const catMatch=a.category===b.category;
+    ctx.beginPath();
+    ctx.moveTo(ax,ay);
+    
+    // Curved edge
+    const mx=(ax+bx)/2+(ay-by)*0.1;
+    const my=(ay+by)/2-(bx-ax)*0.1;
+    ctx.quadraticCurveTo(mx,my,bx,by);
+    ctx.strokeStyle=catMatch?`rgba(74,144,217,${alpha*2})`:`rgba(212,160,23,${alpha})`;
+    ctx.lineWidth=catMatch?.8:.4;
+    ctx.stroke();
+  });
+  
+  // Nodes
+  nodes.forEach(n=>{
+    const x=n.x*W,y=n.y*H;
+    const cat=CATEGORIES[n.category];
+    const pulse=Math.sin(time*3+n.id)*.3+.7;
+    const isHovered=hoveredNode===n;
+    const r=isHovered?n.r*1.5:n.r*pulse;
+    
+    // Glow
+    ctx.beginPath();
+    ctx.arc(x,y,r*2.5,0,Math.PI*2);
+    const alpha=n.archived?.15:.05;
+    ctx.fillStyle=cat.color+Math.round(alpha*255).toString(16).padStart(2,'0');
+    ctx.fill();
+    
+    // Core
+    ctx.beginPath();
+    ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fillStyle=n.archived?cat.color:`rgba(255,255,255,.3)`;
+    ctx.fill();
+    
+    // Ring for archived nodes
+    if(n.archived){
+      ctx.beginPath();
+      ctx.arc(x,y,r+2,0,Math.PI*2);
+      ctx.strokeStyle=cat.color+'44';
+      ctx.lineWidth=1;
+      ctx.stroke();
+    }
+    
+    // Label on hover
+    if(isHovered){
+      ctx.font='11px sans-serif';
+      const text=`${cat.icon} ${n.label}`;
+      const tw=ctx.measureText(text).width;
+      ctx.fillStyle='rgba(15,15,30,.9)';
+      const ty=y-r-20;
+      ctx.fillRect(x-tw/2-6,ty-12,tw+12,22);
+      ctx.strokeStyle=cat.color+'66';
+      ctx.strokeRect(x-tw/2-6,ty-12,tw+12,22);
+      ctx.fillStyle=cat.color;
+      ctx.textAlign='center';
+      ctx.fillText(text,x,ty);
+      ctx.textAlign='left';
+      
+      // Line to node
+      ctx.beginPath();
+      ctx.moveTo(x,y);
+      ctx.lineTo(x,y-r);
+      ctx.strokeStyle=cat.color+'44';
+      ctx.stroke();
+    }
+  });
+  
+  // Title overlay
+  ctx.fillStyle='rgba(212,160,23,.08)';
+  ctx.font='bold 40px sans-serif';
+  ctx.textAlign='center';
+  ctx.fillText('🏛️',W/2,H/2-60);
+  ctx.fillStyle='rgba(212,160,23,.15)';
+  ctx.font='bold 18px sans-serif';
+  ctx.fillText('數字檔案館',W/2,H/2-20);
+  ctx.font='11px sans-serif';
+  ctx.fillStyle='rgba(255,255,255,.1)';
+  ctx.fillText('Internet Archive Explorer',W/2,H/2);
+  ctx.textAlign='left';
+}
+
+// ─── Animation loop ───
+function loop(){
+  time+=.016;
+  simulate();
+  draw();
+  animId=requestAnimationFrame(loop);
+}
+
+// ─── Events ───
+canvas.addEventListener('mousedown',e=>{
+  dragging=true;
+  dragStartX=e.clientX;dragStartY=e.clientY;
+  camStartX=cameraX;camStartY=cameraY;
+});
+canvas.addEventListener('mousemove',e=>{
+  if(dragging){
+    const rect=canvas.getBoundingClientRect();
+    const mx=e.clientX-rect.left;
+    const my=e.clientY-rect.top;
+    cameraX+=(e.clientX-dragStartX)*.5;
+    cameraY+=(e.clientY-dragStartY)*.5;
+    dragStartX=e.clientX;dragStartY=e.clientY;
+  }
+  
+  // Hover detection
+  const rect=canvas.getBoundingClientRect();
+  const mx=e.clientX-rect.left;
+  const my=e.clientY-rect.top;
+  let found=null;
+  for(const n of nodes){
+    const dx=mx-n.x*W,dy=my-n.y*H;
+    if(Math.sqrt(dx*dx+dy*dy)<n.r+5){found=n;break}
+  }
+  hoveredNode=found;
+  canvas.style.cursor=found?'pointer':(dragging?'grabbing':'grab');
+  
+  // Tooltip
+  const tip=document.getElementById('tooltip');
+  if(found){
+    const cat=CATEGORIES[found.category];
+    tip.querySelector('h4').textContent=`${cat.icon} ${found.label}`;
+    tip.querySelector('p').textContent=`${cat.label} · ${found.year}年${found.archived?'· 已存檔':'· ⚠️ 資料已消逝'} · 連線 ${found.connections} 個`;
+    tip.style.left=(e.clientX+15)+'px';
+    tip.style.top=(e.clientY-10)+'px';
+    tip.classList.add('show');
+  }else{
+    tip.classList.remove('show');
+  }
+});
+canvas.addEventListener('mouseup',()=>{dragging=false});
+canvas.addEventListener('mouseleave',()=>{dragging=false;hoveredNode=null;document.getElementById('tooltip').classList.remove('show')});
+
+// Touch
+canvas.addEventListener('touchstart',e=>{
+  const t=e.touches[0];
+  dragging=true;
+  dragStartX=t.clientX;dragStartY=t.clientY;
+  camStartX=cameraX;camStartY=cameraY;
+},{passive:true});
+canvas.addEventListener('touchmove',e=>{
+  if(dragging){
+    const t=e.touches[0];
+    cameraX+=(t.clientX-dragStartX)*.5;
+    cameraY+=(t.clientY-dragStartY)*.5;
+    dragStartX=t.clientX;dragStartY=t.clientY;
+  }
+},{passive:true});
+canvas.addEventListener('touchend',()=>{dragging=false});
+
+// Zoom
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();
+  cameraZoom=Math.max(.3,Math.min(3,cameraZoom*(e.deltaY>0?.95:1.05)));
+},{passive:false});
+
+// Category buttons
+document.querySelectorAll('[data-cat]').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    activeCategory=btn.dataset.cat;
+    document.querySelectorAll('[data-cat]').forEach(b=>{
+      b.style.color=b.dataset.cat===activeCategory?'var(--gold)':'var(--muted)';
+      b.style.borderColor=b.dataset.cat===activeCategory?'var(--gold)':'var(--border)';
+    });
+    generateNodes(+document.getElementById('nodeCount').value);
+  });
+});
+
+// Sliders
+document.getElementById('nodeCount').addEventListener('input',e=>{
+  document.getElementById('nodeVal').textContent=e.target.value;
+});
+document.getElementById('connDensity').addEventListener('input',e=>{
+  const labels={1:'稀疏',2:'中',3:'密集'};
+  document.getElementById('connVal').textContent=labels[e.target.value];
+});
+
+// Buttons
+document.getElementById('exploreBtn').addEventListener('click',()=>{
+  generateNodes(+document.getElementById('nodeCount').value);
+});
+document.getElementById('resetBtn').addEventListener('click',()=>{
+  cameraX=0;cameraY=0;cameraZoom=1;
+  hoveredNode=null;
+  document.getElementById('tooltip').classList.remove('show');
+});
+
+// Init
+document.querySelectorAll('[data-cat]').forEach(b=>{
+  if(b.dataset.cat===activeCategory){
+    b.style.color='var(--gold)';
+    b.style.borderColor='var(--gold)';
+  }
+});
+generateNodes(200);
+loop();
+</script>
+</body>
+</html>
